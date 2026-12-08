@@ -55,13 +55,29 @@ jobs:
 
 
       # 4. Trivy Security Scan
-      - name: Trivy Scan
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          scan-type: config
-          scan-ref: .
-          severity: HIGH,CRITICAL
-          exit-code: '1'
+      - name: Install Trivy
+        shell: powershell
+        run: |
+          $version = "0.69.3"
+          $url = "https://github.com/aquasecurity/trivy/releases/download/v$version/trivy_${version}_windows-64bit.zip"
+          $installPath = "$env:RUNNER_TEMP\trivy"
+
+          New-Item -ItemType Directory -Force -Path $installPath | Out-Null
+
+          Invoke-WebRequest -Uri $url -OutFile "$installPath\trivy.zip"
+          Expand-Archive -Path "$installPath\trivy.zip" -DestinationPath $installPath -Force
+
+          $env:Path = "$installPath;$env:Path"
+
+          trivy --version
+
+      - name: Trivy Config Scan
+        shell: powershell
+        run: |
+          $trivyPath = "$env:RUNNER_TEMP\trivy\trivy.exe"
+
+          & $trivyPath config . --severity HIGH,CRITICAL --exit-code 1
+
 
       # 5. Checkov Terraform Security Scan
       - name: Checkov Scan
