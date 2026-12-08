@@ -26,6 +26,9 @@ jobs:
       - name: Verify Security Tools
         shell: powershell
         run: |
+          $pythonPath = "$env:LOCALAPPDATA\Programs\Python\Python312"
+          $env:Path = "$pythonPath;$pythonPath\Scripts;$env:Path"
+
           python --version
           pip --version
           checkov --version
