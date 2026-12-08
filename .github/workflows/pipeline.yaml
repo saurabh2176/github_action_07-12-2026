@@ -1,0 +1,49 @@
+name: india
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  pull-requests: write
+
+jobs:
+  my_job:
+    name: my pipeline
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          creds: |
+            {
+              "clientSecret": "VTb8Q~HyKdV28P59ECaT-pO_SJFuPdrccE9beceW",
+              "subscriptionId": "d0144ed3-10d0-4a90-bc8c-c97202da235a",
+              "tenantId": "6c37c872-4bbd-46e1-9ab2-36d19d68bd60",
+              "clientId": "bf0f5641-2ae2-431c-912e-11df080cdabb"
+            }
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Terraform Init
+        run: terraform init
+
+      - name: Terraform FMT
+        run: terraform fmt
+
+      - name: Terraform Validate
+        run: terraform validate
+
+      - name: Terraform Plan
+        run: terraform plan
+      - name: apply
+        run: terraform apply -auto-approve
