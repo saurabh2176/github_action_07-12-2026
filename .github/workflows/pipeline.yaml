@@ -1,4 +1,4 @@
-name: india
+name: Terraform DevSecOps Pipeline
 
 on:
   push:
@@ -8,56 +8,108 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
 
 jobs:
-  my_job:
-    name: my pipeline
+  terraform-pipeline:
+    name: Terraform CI/CD
     runs-on: self-hosted
 
     steps:
-      # Step 1: Checkout
-      - name: Checkout
-        uses: actions/checkout@v4
 
-      # Step 2: Azure Login
+      # 1. Checkout Repository
+      - name: Checkout Code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      # 2. Verify Installed Tools
+      - name: Verify Security Tools
+        shell: powershell
+        run: |
+          python --version
+          pip --version
+          checkov --version
+          terraform version
+
+      # 3. Gitleaks Secret Scan
+      - name: Gitleaks Scan
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # 4. Trivy Security Scan
+      - name: Trivy Scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+
+      # 5. Checkov Terraform Security Scan
+      - name: Checkov Scan
+        shell: powershell
+        run: |
+          checkov -d . --framework terraform
+
+      # 6. Azure Login
       - name: Azure Login
         uses: azure/login@v2
         with:
-          creds: |
-            {
-              "clientSecret": "VTb8Q~HyKdV28P59ECaT-pO_SJFuPdrccE9beceW",
-              "subscriptionId": "d0144ed3-10d0-4a90-bc8c-c97202da235a",
-              "tenantId": "6c37c872-4bbd-46e1-9ab2-36d19d68bd60",
-              "clientId": "bf0f5641-2ae2-431c-912e-11df080cdabb"
-            }
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
 
-      # Step 3: Setup Terraform
+      # 7. Setup Terraform
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_wrapper: false
 
-      # Step 4: Terraform Version
+      # 8. Verify Terraform Version
       - name: Terraform Version
-        run: terraform version
+        shell: powershell
+        run: |
+          terraform version
 
-      # Step 5: Terraform Init
+      # 9. Terraform Init
       - name: Terraform Init
-        run: terraform init
+        shell: powershell
+        env:
+          ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          ARM_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+        run: |
+          terraform init
 
-      # Step 6: Terraform Format
+      # 10. Terraform Format
       - name: Terraform Format
-        run: terraform fmt -check -recursive
+        shell: powershell
+        run: |
+          terraform fmt -check -recursive
 
-      # Step 7: Terraform Validate
+      # 11. Terraform Validate
       - name: Terraform Validate
-        run: terraform validate
+        shell: powershell
+        run: |
+          terraform validate
 
-      # Step 8: Terraform Plan
+      # 12. Terraform Plan
       - name: Terraform Plan
-        run: terraform plan
+        shell: powershell
+        env:
+          ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          ARM_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+        run: |
+          terraform plan -out=tfplan
 
-      # Step 9: Terraform Apply
+      # 13. Terraform Apply
       - name: Terraform Apply
-        run: terraform apply -auto-approve
+        shell: powershell
+        if: github.ref == 'refs/heads/main'
+        env:
+          ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          ARM_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+        run: |
+          terraform apply -auto-approve tfplan
