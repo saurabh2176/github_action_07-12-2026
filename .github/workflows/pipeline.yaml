@@ -34,11 +34,25 @@ jobs:
           checkov --version
           terraform version
 
+
       # 3. Gitleaks Secret Scan
       - name: Gitleaks Scan
-        uses: gitleaks/gitleaks-action@v3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: powershell
+        run: |
+          $version = "8.30.1"
+          $url = "https://github.com/gitleaks/gitleaks/releases/download/v$version/gitleaks_${version}_windows_x64.zip"
+          $installPath = "$env:RUNNER_TEMP\gitleaks"
+
+          New-Item -ItemType Directory -Force -Path $installPath | Out-Null
+
+          Invoke-WebRequest -Uri $url -OutFile "$installPath\gitleaks.zip"
+          Expand-Archive -Path "$installPath\gitleaks.zip" -DestinationPath $installPath -Force
+
+          $env:Path = "$installPath;$env:Path"
+
+          gitleaks version
+          gitleaks detect --source . --verbose --redact
+
 
       # 4. Trivy Security Scan
       - name: Trivy Scan
