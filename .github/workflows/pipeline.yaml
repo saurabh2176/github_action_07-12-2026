@@ -91,10 +91,10 @@ jobs:
         with:
           creds: |
             {
-              "clientId": "YOUR_CLIENT_ID",
-              "clientSecret": "YOUR_CLIENT_SECRET",
-              "subscriptionId": "YOUR_SUBSCRIPTION_ID",
-              "tenantId": "YOUR_TENANT_ID"
+              "clientId": "${{ secrets.AZURE_CLIENT_ID }}",
+              "clientSecret": "${{ secrets.AZURE_CLIENT_SECRET }}",
+              "subscriptionId": "${{ secrets.AZURE_SUBSCRIPTION_ID }}",
+              "tenantId": "${{ secrets.AZURE_TENANT_ID }}"
             }
       # 7. Setup Terraform
       - name: Setup Terraform
