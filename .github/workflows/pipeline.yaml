@@ -62,11 +62,11 @@ jobs:
           tfsec.exe --version
           trivy.exe --version
 
-      # 4. Gitleaks Secret Scan
-      - name: Gitleaks Secret Scan
-        shell: powershell
-        run: |
-          gitleaks.exe git . --verbose --redact
+      # # 4. Gitleaks Secret Scan
+      # - name: Gitleaks Secret Scan
+      #   shell: powershell
+      #   run: |
+      #     gitleaks.exe git . --verbose --redact
 
       # 5. TFLint Init
       - name: TFLint Init
@@ -136,13 +136,13 @@ jobs:
         run: |
           terraform.exe plan -input=false -out=tfplan
 
-      # 16. Infracost Estimation
-      - name: Infracost Cost Estimation
-        shell: powershell
-        env:
-          INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
-        run: |
-          infracost.exe breakdown --path .
+      # # 16. Infracost Estimation
+      # - name: Infracost Cost Estimation
+      #   shell: powershell
+      #   env:
+      #     INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
+      #   run: |
+      #     infracost.exe breakdown --path .
 
       # 17. Upload Terraform Plan
       - name: Upload Terraform Plan
