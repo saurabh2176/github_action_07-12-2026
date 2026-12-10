@@ -6,13 +6,22 @@ on:
       - main
   workflow_dispatch:
 
+# GitHub OIDC permissions
 permissions:
+  id-token: write
   contents: read
 
 jobs:
   terraform-pipeline:
     name: Terraform CI/CD
     runs-on: self-hosted
+
+    # Terraform Azure OIDC environment variables
+    env:
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      ARM_USE_OIDC: "true"
 
     steps:
 
@@ -22,132 +31,147 @@ jobs:
         with:
           fetch-depth: 0
 
-      # 2. Verify Installed Tools
-      - name: Verify Security Tools
+      # 2. Setup Python
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      # 3. Verify Python
+      - name: Verify Python
         shell: powershell
         run: |
-          $pythonPath = "$env:LOCALAPPDATA\Programs\Python\Python312"
-          $env:Path = "$pythonPath;$pythonPath\Scripts;$env:Path"
-
           python --version
           pip --version
+
+      # 4. Install Checkov
+      - name: Install Checkov
+        shell: powershell
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install checkov
+
+      # 5. Verify Checkov
+      - name: Verify Checkov
+        shell: powershell
+        run: |
           checkov --version
-          terraform version
 
+      # 6. Install Gitleaks
+      - name: Install Gitleaks
+        shell: powershell
+        run: |
+          $version = "8.30.1"
+          $url = "https://github.com/gitleaks/gitleaks/releases/download/v$version/gitleaks_${version}_windows_x64.zip"
 
-      # # 3. Gitleaks Secret Scan
-      # - name: Gitleaks Scan
-      #   shell: powershell
-      #   run: |
-      #     $version = "8.30.1"
-      #     $url = "https://github.com/gitleaks/gitleaks/releases/download/v$version/gitleaks_${version}_windows_x64.zip"
-      #     $installPath = "$env:RUNNER_TEMP\gitleaks"
+          $installPath = "$env:RUNNER_TEMP\gitleaks"
 
-      #     New-Item -ItemType Directory -Force -Path $installPath | Out-Null
+          New-Item -ItemType Directory -Force -Path $installPath | Out-Null
 
-      #     Invoke-WebRequest -Uri $url -OutFile "$installPath\gitleaks.zip"
-      #     Expand-Archive -Path "$installPath\gitleaks.zip" -DestinationPath $installPath -Force
+          Invoke-WebRequest -Uri $url -OutFile "$installPath\gitleaks.zip"
 
-      #     $env:Path = "$installPath;$env:Path"
+          Expand-Archive -Path "$installPath\gitleaks.zip" -DestinationPath $installPath -Force
 
-      #     gitleaks version
-      #     gitleaks detect --source . --verbose --redact
+          Add-Content -Path $env:GITHUB_PATH -Value $installPath
 
+      # 7. Verify Gitleaks
+      - name: Verify Gitleaks
+        shell: powershell
+        run: |
+          gitleaks version
 
-      # 4. Trivy Security Scan
+      # 8. Gitleaks Secret Scan
+      - name: Gitleaks Scan
+        shell: powershell
+        run: |
+          gitleaks git . --verbose --redact
+
+      # 9. Install Trivy
       - name: Install Trivy
         shell: powershell
         run: |
           $version = "0.69.3"
           $url = "https://github.com/aquasecurity/trivy/releases/download/v$version/trivy_${version}_windows-64bit.zip"
+
           $installPath = "$env:RUNNER_TEMP\trivy"
 
           New-Item -ItemType Directory -Force -Path $installPath | Out-Null
 
           Invoke-WebRequest -Uri $url -OutFile "$installPath\trivy.zip"
+
           Expand-Archive -Path "$installPath\trivy.zip" -DestinationPath $installPath -Force
 
-          $env:Path = "$installPath;$env:Path"
+          Add-Content -Path $env:GITHUB_PATH -Value $installPath
 
+      # 10. Verify Trivy
+      - name: Verify Trivy
+        shell: powershell
+        run: |
           trivy --version
 
+      # 11. Trivy Configuration Scan
       - name: Trivy Config Scan
         shell: powershell
         run: |
-          $trivyPath = "$env:RUNNER_TEMP\trivy\trivy.exe"
+          trivy config . --severity HIGH,CRITICAL --exit-code 1
 
-          & $trivyPath config . --severity HIGH,CRITICAL --exit-code 1
-
-
-      # 5. Checkov Terraform Security Scan
+      # 12. Checkov Terraform Security Scan
       - name: Checkov Scan
         shell: powershell
         run: |
           checkov -d . --framework terraform
 
-      # 6. Azure Login
-      - name: Azure Login
+      # 13. Azure OIDC Login
+      - name: Azure OIDC Login
         uses: azure/login@v2
         with:
-          creds: |
-            {
-              "clientId": "${{ secrets.AZURE_CLIENT_ID }}",
-              "clientSecret": "${{ secrets.AZURE_CLIENT_SECRET }}",
-              "subscriptionId": "${{ secrets.AZURE_SUBSCRIPTION_ID }}",
-              "tenantId": "${{ secrets.AZURE_TENANT_ID }}"
-            }
-      # 7. Setup Terraform
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # 14. Verify Azure Login
+      - name: Verify Azure Login
+        shell: powershell
+        run: |
+          az account show
+
+      # 15. Setup Terraform
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
 
-      # 8. Verify Terraform Version
+      # 16. Verify Terraform
       - name: Terraform Version
         shell: powershell
         run: |
           terraform version
 
-      # 9. Terraform Init
+      # 17. Terraform Init
       - name: Terraform Init
         shell: powershell
-        env:
-          ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          ARM_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-          ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-          ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
         run: |
-          terraform init
+          terraform init -input=false
 
-      # 10. Terraform Format
+      # 18. Terraform Format
       - name: Terraform Format
         shell: powershell
         run: |
           terraform fmt -check -recursive
 
-      # 11. Terraform Validate
+      # 19. Terraform Validate
       - name: Terraform Validate
         shell: powershell
         run: |
           terraform validate
 
-      # 12. Terraform Plan
+      # 20. Terraform Plan
       - name: Terraform Plan
         shell: powershell
-        env:
-          ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          ARM_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-          ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-          ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
         run: |
-          terraform plan -out=tfplan
+          terraform plan -input=false -out=tfplan
 
-      # 13. Terraform Apply
+      # 21. Terraform Apply
       - name: Terraform Apply
-        shell: powershell
         if: github.ref == 'refs/heads/main'
-        env:
-          ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          ARM_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-          ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-          ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+        shell: powershell
         run: |
-          terraform apply -auto-approve tfplan
+          terraform apply -input=false -auto-approve tfplan
