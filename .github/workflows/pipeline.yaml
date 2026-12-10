@@ -1,3 +1,4 @@
+
 name: Terraform DevSecOps Pipeline
 
 on:
@@ -7,20 +8,23 @@ on:
 
   workflow_dispatch:
 
-# GitHub OIDC permissions
+# GitHub OIDC Permissions
 permissions:
   id-token: write
   contents: read
 
 jobs:
 
-  # ==================================
-  # JOB 1: TERRAFORM SECURITY + PLAN
-  # ==================================
+  # ==========================================
+  # JOB 1: SECURITY SCAN + TERRAFORM PLAN
+  # ==========================================
 
   terraform-plan:
-    name: Terraform Security Scan and Plan
+    name: Security Scan and Terraform Plan
     runs-on: self-hosted
+
+    # Must match Azure Federated Credential
+    environment: main
 
     env:
       ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
@@ -50,7 +54,7 @@ jobs:
           $env:Path = "$toolPath;$env:Path"
           Add-Content -Path $env:GITHUB_PATH -Value $toolPath
 
-      # 3. Verify Tools
+      # 3. Verify Installed Tools
       - name: Verify Installed Tools
         shell: powershell
         run: |
@@ -62,13 +66,14 @@ jobs:
           tfsec.exe --version
           trivy.exe --version
 
-      # # 4. Gitleaks Secret Scan
-      # - name: Gitleaks Secret Scan
-      #   shell: powershell
-      #   run: |
-      #     gitleaks.exe git . --verbose --redact
+      # 4. Gitleaks Secret Scan
+      # Scans current working directory, not old Git history
+      - name: Gitleaks Secret Scan
+        shell: powershell
+        run: |
+          gitleaks.exe dir . --verbose --redact
 
-      # 5. TFLint Init
+      # 5. TFLint Initialization
       - name: TFLint Init
         shell: powershell
         run: |
@@ -136,15 +141,7 @@ jobs:
         run: |
           terraform.exe plan -input=false -out=tfplan
 
-      # # 16. Infracost Estimation
-      # - name: Infracost Cost Estimation
-      #   shell: powershell
-      #   env:
-      #     INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
-      #   run: |
-      #     infracost.exe breakdown --path .
-
-      # 17. Upload Terraform Plan
+      # 16. Upload Terraform Plan
       - name: Upload Terraform Plan
         uses: actions/upload-artifact@v4
         with:
@@ -154,20 +151,22 @@ jobs:
           if-no-files-found: error
 
 
-  # ==================================
-  # JOB 2: MANUAL APPROVAL + APPLY
-  # ==================================
+  # ==========================================
+  # JOB 2: APPROVAL + TERRAFORM APPLY
+  # ==========================================
 
   terraform-apply:
-    name: Manual Approval and Terraform Apply
+    name: Approval and Terraform Apply
     runs-on: self-hosted
 
+    # Wait for Plan Job
     needs: terraform-plan
 
-    # GitHub Environment protection
+    # Must match Azure Federated Credential
     environment:
-      name: production
+      name: main
 
+    # Apply only from main branch
     if: github.ref == 'refs/heads/main'
 
     env:
@@ -178,14 +177,14 @@ jobs:
 
     steps:
 
-      # 1. Checkout Same Repository Commit
+      # 1. Checkout Same Commit
       - name: Checkout Repository
         uses: actions/checkout@v6
         with:
           ref: ${{ github.sha }}
 
-      # 2. Configure Existing Tools PATH
-      - name: Configure Security Tools PATH
+      # 2. Configure Terraform PATH
+      - name: Configure Terraform PATH
         shell: powershell
         run: |
           $toolPath = "C:\Program Files\Terraform"
