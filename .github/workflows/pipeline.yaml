@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+
   workflow_dispatch:
 
 # GitHub OIDC permissions
@@ -12,11 +13,15 @@ permissions:
   contents: read
 
 jobs:
-  terraform-pipeline:
-    name: Terraform CI/CD
+
+  # ==================================
+  # JOB 1: TERRAFORM SECURITY + PLAN
+  # ==================================
+
+  terraform-plan:
+    name: Terraform Security Scan and Plan
     runs-on: self-hosted
 
-    # Terraform Azure OIDC environment variables
     env:
       ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
       ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
@@ -26,102 +31,74 @@ jobs:
     steps:
 
       # 1. Checkout Repository
-      - name: Checkout Code
+      - name: Checkout Repository
         uses: actions/checkout@v6
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
-      # 2. Setup Python
-      - name: Setup Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-
-      # 3. Verify Python
-      - name: Verify Python
+      # 2. Configure Existing Tools PATH
+      - name: Configure Security Tools PATH
         shell: powershell
         run: |
-          python --version
-          pip --version
+          $toolPath = "C:\Program Files\Terraform"
 
-      # 4. Install Checkov
-      - name: Install Checkov
+          if (!(Test-Path $toolPath)) {
+            throw "Tools folder not found: $toolPath"
+          }
+
+          $env:Path = "$toolPath;$env:Path"
+          Add-Content -Path $env:GITHUB_PATH -Value $toolPath
+
+      # 3. Verify Tools
+      - name: Verify Installed Tools
         shell: powershell
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install checkov
+          checkov.exe --version
+          gitleaks.exe version
+          infracost.exe --version
+          terraform.exe version
+          tflint.exe --version
+          tfsec.exe --version
+          trivy.exe --version
 
-      # 5. Verify Checkov
-      - name: Verify Checkov
+      # 4. Gitleaks Secret Scan
+      - name: Gitleaks Secret Scan
         shell: powershell
         run: |
-          checkov --version
+          gitleaks.exe git . --verbose --redact
 
-      # 6. Install Gitleaks
-      - name: Install Gitleaks
+      # 5. TFLint Init
+      - name: TFLint Init
         shell: powershell
         run: |
-          $version = "8.30.1"
-          $url = "https://github.com/gitleaks/gitleaks/releases/download/v$version/gitleaks_${version}_windows_x64.zip"
+          tflint.exe --init
 
-          $installPath = "$env:RUNNER_TEMP\gitleaks"
-
-          New-Item -ItemType Directory -Force -Path $installPath | Out-Null
-
-          Invoke-WebRequest -Uri $url -OutFile "$installPath\gitleaks.zip"
-
-          Expand-Archive -Path "$installPath\gitleaks.zip" -DestinationPath $installPath -Force
-
-          Add-Content -Path $env:GITHUB_PATH -Value $installPath
-
-      # 7. Verify Gitleaks
-      - name: Verify Gitleaks
+      # 6. TFLint Scan
+      - name: TFLint Scan
         shell: powershell
         run: |
-          gitleaks version
+          tflint.exe --recursive
 
-      # 8. Gitleaks Secret Scan
-      - name: Gitleaks Scan
+      # 7. tfsec Security Scan
+      - name: tfsec Security Scan
         shell: powershell
         run: |
-          gitleaks git . --verbose --redact
+          tfsec.exe .
 
-      # 9. Install Trivy
-      - name: Install Trivy
+      # 8. Trivy Security Scan
+      - name: Trivy Security Scan
         shell: powershell
         run: |
-          $version = "0.69.3"
-          $url = "https://github.com/aquasecurity/trivy/releases/download/v$version/trivy_${version}_windows-64bit.zip"
+          trivy.exe config . --severity HIGH,CRITICAL --exit-code 1
 
-          $installPath = "$env:RUNNER_TEMP\trivy"
-
-          New-Item -ItemType Directory -Force -Path $installPath | Out-Null
-
-          Invoke-WebRequest -Uri $url -OutFile "$installPath\trivy.zip"
-
-          Expand-Archive -Path "$installPath\trivy.zip" -DestinationPath $installPath -Force
-
-          Add-Content -Path $env:GITHUB_PATH -Value $installPath
-
-      # 10. Verify Trivy
-      - name: Verify Trivy
+      # 9. Checkov Security Scan
+      - name: Checkov Security Scan
         shell: powershell
         run: |
-          trivy --version
+          checkov.exe -d . --framework terraform
 
-      # 11. Trivy Configuration Scan
-      - name: Trivy Config Scan
-        shell: powershell
-        run: |
-          trivy config . --severity HIGH,CRITICAL --exit-code 1
-
-      # 12. Checkov Terraform Security Scan
-      - name: Checkov Scan
-        shell: powershell
-        run: |
-          checkov -d . --framework terraform
-
-      # 13. Azure OIDC Login
+      # 10. Azure OIDC Login
       - name: Azure OIDC Login
         uses: azure/login@v2
         with:
@@ -129,49 +106,126 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      # 14. Verify Azure Login
+      # 11. Verify Azure Login
       - name: Verify Azure Login
         shell: powershell
         run: |
           az account show
 
-      # 15. Setup Terraform
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
-
-      # 16. Verify Terraform
-      - name: Terraform Version
-        shell: powershell
-        run: |
-          terraform version
-
-      # 17. Terraform Init
-      - name: Terraform Init
-        shell: powershell
-        run: |
-          terraform init -input=false
-
-      # 18. Terraform Format
+      # 12. Terraform Format
       - name: Terraform Format
         shell: powershell
         run: |
-          terraform fmt -check -recursive
+          terraform.exe fmt -check -recursive
 
-      # 19. Terraform Validate
+      # 13. Terraform Init
+      - name: Terraform Init
+        shell: powershell
+        run: |
+          terraform.exe init -input=false
+
+      # 14. Terraform Validate
       - name: Terraform Validate
         shell: powershell
         run: |
-          terraform validate
+          terraform.exe validate
 
-      # 20. Terraform Plan
+      # 15. Terraform Plan
       - name: Terraform Plan
         shell: powershell
         run: |
-          terraform plan -input=false -out=tfplan
+          terraform.exe plan -input=false -out=tfplan
 
-      # 21. Terraform Apply
-      - name: Terraform Apply
-        if: github.ref == 'refs/heads/main'
+      # 16. Infracost Estimation
+      - name: Infracost Cost Estimation
+        shell: powershell
+        env:
+          INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
+        run: |
+          infracost.exe breakdown --path .
+
+      # 17. Upload Terraform Plan
+      - name: Upload Terraform Plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-plan
+          path: tfplan
+          retention-days: 1
+          if-no-files-found: error
+
+
+  # ==================================
+  # JOB 2: MANUAL APPROVAL + APPLY
+  # ==================================
+
+  terraform-apply:
+    name: Manual Approval and Terraform Apply
+    runs-on: self-hosted
+
+    needs: terraform-plan
+
+    # GitHub Environment protection
+    environment:
+      name: production
+
+    if: github.ref == 'refs/heads/main'
+
+    env:
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      ARM_USE_OIDC: "true"
+
+    steps:
+
+      # 1. Checkout Same Repository Commit
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+
+      # 2. Configure Existing Tools PATH
+      - name: Configure Security Tools PATH
         shell: powershell
         run: |
-          terraform apply -input=false -auto-approve tfplan
+          $toolPath = "C:\Program Files\Terraform"
+
+          if (!(Test-Path $toolPath)) {
+            throw "Terraform tools folder not found"
+          }
+
+          $env:Path = "$toolPath;$env:Path"
+          Add-Content -Path $env:GITHUB_PATH -Value $toolPath
+
+      # 3. Azure OIDC Login
+      - name: Azure OIDC Login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # 4. Verify Azure Login
+      - name: Verify Azure Login
+        shell: powershell
+        run: |
+          az account show
+
+      # 5. Terraform Init
+      - name: Terraform Init
+        shell: powershell
+        run: |
+          terraform.exe init -input=false
+
+      # 6. Download Terraform Plan
+      - name: Download Terraform Plan
+        uses: actions/download-artifact@v4
+        with:
+          name: terraform-plan
+          path: .
+
+      # 7. Terraform Apply
+      - name: Terraform Apply
+        shell: powershell
+        run: |
+          terraform.exe apply -input=false -auto-approve tfplan
